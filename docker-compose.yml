@@ -1,0 +1,12 @@
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: validation-app
+    env_file:
+      - ./.env  # Что: берём переменные окружения из локального .env; Зачем: подключение к Redis/БД
+    volumes:
+      - ./logs:/app/logs  # Что: сохраняем shablon_trace.log на хосте; Зачем: анализировать шаги валидации
+    restart: unless-stopped  # Что: автоперезапуск; Зачем: устойчивость

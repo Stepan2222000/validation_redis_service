@@ -1,0 +1,22 @@
+# Что: исключаем лишнее из контекста сборки
+# Зачем: ускорить сборку и уменьшить размер контекста
+
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.log
+.pytest_cache/
+.mypy_cache/
+.venv/
+venv/
+env/
+build/
+dist/
+.git/
+.idea/
+rubish/
+redis_service/
+application.log
+run.log
+
