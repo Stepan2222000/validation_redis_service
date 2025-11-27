@@ -212,16 +212,20 @@ def run(
         return result
     
     # Извлекаем данные бренда
-    connect_brands = brand_config.get("connect_brands", [])
+    brand_id = brand_config.get("id")
+    connect_brands_raw = brand_config.get("connect_brands", [])
     brand_block = brand_config.get("brand_block", [])
-    
+
+    # ВАЖНО: Добавляем сам ID бренда в список разрешенных!
+    connect_brands = [brand_id] + connect_brands_raw if brand_id else connect_brands_raw
+
     if not clean_output:
-        logger.debug(f"Найден бренд: {brand_config.get('id')}, "
-                    f"connect_brands: {connect_brands}, "
+        logger.debug(f"Найден бренд: {brand_id}, "
+                    f"connect_brands (с ID): {connect_brands}, "
                     f"brand_block: {brand_block}")
-    
+
     # Сохраняем найденный бренд в результат
-    result["matched_brand"] = brand_config.get("id")
+    result["matched_brand"] = brand_id
     
     # === ШАГ 2: Проверка блок-листа ===
     blocklist_result, blocklist_info = _check_blocklist(data, brand_block, label='brand')
@@ -466,19 +470,31 @@ def _find_brand_in_cache(brands: List[str], brand_cache: Dict[str, Any]) -> Tupl
     # Перебираем все бренды из smart
     for brand in brands:
         normalized_brand = _normalize(brand)
-        
-        # Ищем совпадение с id в кэше
+
         for cache_item in cache_data:
             cache_id = cache_item.get("id", "")
             normalized_cache_id = _normalize(cache_id)
-            
-            # При первом совпадении возвращаем данные
+
+            # 1. Сначала ищем совпадение с id в кэше
             if normalized_brand == normalized_cache_id:
                 if not clean_output:
-                    logger.debug(f"Найдено совпадение: brand='{brand}' -> cache_id='{cache_id}'")
+                    logger.debug(f"Найдено совпадение по ID: brand='{brand}' -> cache_id='{cache_id}'")
                 info["matched_brand"] = cache_id
                 info["source_brand"] = brand
+                info["match_type"] = "id"
                 return cache_item, info
+
+            # 2. Затем ищем по connect_brands
+            connect_brands_list = cache_item.get("connect_brands", [])
+            for connect_brand in connect_brands_list:
+                if normalized_brand == _normalize(connect_brand):
+                    if not clean_output:
+                        logger.debug(f"Найдено совпадение по connect_brands: brand='{brand}' -> cache_id='{cache_id}' (через '{connect_brand}')")
+                    info["matched_brand"] = cache_id
+                    info["source_brand"] = brand
+                    info["match_type"] = "connect_brands"
+                    info["matched_connect_brand"] = connect_brand
+                    return cache_item, info
 
     if not clean_output:
         logger.debug("Основной бренд не найден в кэше")
@@ -802,14 +818,13 @@ def _check_price_threshold(
         })
 
         if min_price is None:
+            # ВАЖНО: Если минимальной цены нет - пропускаем проверку цены (не отклоняем объявление)
+            reason = f"Минимальная цена не указана для артикула {article} (smart {smart_code}) - пропускаем проверку цены"
+            info["reason"] = "min_price_missing_skipped"
             if not clean_output:
-                logger.warning(
-                    "Минимальная цена не указана для артикула %s (smart %s)",
-                    article,
-                    smart_code,
-                )
-            info["reason"] = "min_price_missing"
-            return True, 'skipped', info
+                logger.warning(reason)
+            # Возвращаем успех - объявление проходит валидацию
+            return True, 'passed', info
 
         try:
             min_price_value = float(min_price)
@@ -843,11 +858,13 @@ def _check_price_threshold(
             logger.error(reason)
         return False, 'failed', info
 
-    reason = "Цена не найдена в Price_view для найденных артикулов"
-    info["reason"] = reason
+    # ВАЖНО: Если цена не найдена в Price_view - пропускаем проверку цены (не отклоняем)
+    reason = "Цена не найдена в Price_view для найденных артикулов - пропускаем проверку цены"
+    info["reason"] = "price_not_in_view_skipped"
     if not clean_output:
-        logger.error(reason)
-    return False, 'failed', info
+        logger.warning(reason)
+    # Возвращаем успех - объявление проходит валидацию
+    return True, 'passed', info
 
 
 def _find_price_entry(
